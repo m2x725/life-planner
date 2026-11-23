@@ -2,7 +2,7 @@ name: Publish first preview
 on:
   push:
     branches: [main]
-    paths: ['downloads/*.zip']
+    paths: ['downloads/*.zip', '.github/workflows/first-preview.yml']
 permissions:
   contents: write
 jobs:
