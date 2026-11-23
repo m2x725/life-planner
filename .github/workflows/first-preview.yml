@@ -1,0 +1,19 @@
+name: Publish first preview
+on:
+  push:
+    branches: [main]
+    paths: ['downloads/*.zip']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish verified preview packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view v0.1.0-preview.1 >/dev/null 2>&1; then
+            gh release create v0.1.0-preview.1 downloads/life-planner-project.zip downloads/life-planner-workbuddy.zip --target "$GITHUB_SHA" --prerelease --title "综合规划器 · 首个试用版" --notes "Codex 或 Claude Code 请选择项目包；WorkBuddy 请选择技能包。安装步骤见仓库首页。"
+          fi
