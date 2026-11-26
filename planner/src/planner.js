@@ -157,7 +157,7 @@ function computePlan(input) {
     const info = {
       id: t.id, title: t.title, state, deadlineMs, deadlineLocal, deadlineTentative: !!t.deadline_tentative, lastDay,
       remaining: remaining ?? null, loggedTotal, logCount: tl.length, historicalKnown: !!t.historical_known,
-      cumulative, progress, credited, todayCredit, todayActual: todayLoggedOf(t.id), todayLogged: todayCredit, todaySuggested: null, todayStill: null,
+      cumulative, progress, credited, creditBased: true, todayCredit, todayActual: todayLoggedOf(t.id), todayLogged: todayCredit, todaySuggested: null, todayStill: null,
       todaySource: null, baselineMin: null, availableDays: null, scheduledMin: 0, shortfallMin: 0,
       shortfallNoCapMin: null, perDay: {},
     };

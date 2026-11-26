@@ -360,12 +360,6 @@ function viewToday() {
   const p = S.plan;
   const today = p.today;
   const out = [h('h1', { class: 'page-title' }, '今天', h('small', {}, `${md(today)} 周${WD[wd(today)]}`))];
-  out.push(h('p', { class: 'hint' }, '回到项目对话，说「我今天完成了……」。助手会折算工作量并更新这里。'));
-  const active = S.tasks.filter(t => t.status === 'active');
-  const known = active.filter(t => t.remaining_minutes != null);
-  if (active.length) out.push(h('p', { class: 'hint' }, '各项任务预计剩余合计 ' +
-    fmtMin(known.reduce((total, t) => total + t.remaining_minutes, 0)) +
-    (known.length < active.length ? '，另有 ' + (active.length - known.length) + ' 项待估算' : '')));
   const missing = missingItems();
   const required = missing.filter((m) => m.required);
 
@@ -376,7 +370,7 @@ function viewToday() {
 
   const items = p.tasks.filter((t) => t.todaySuggested !== null && (t.todaySuggested > 0 || t.todayLogged || /override$/.test(t.todaySource || '')));
   const sugg = items.reduce((a, t) => a + (t.todaySuggested || 0), 0);
-  const logged = p.tasks.reduce((a, t) => a + (t.todayCredit || 0), 0);
+  const logged = p.tasks.reduce((sum, t) => sum + (t.todayLogged || 0), 0);
   const still = items.reduce((a, t) => a + (t.todayStill || 0), 0);
 
   // 总览：圆环 = 今天已做 / 今天建议
@@ -404,7 +398,7 @@ function viewToday() {
   }
 
   // 每项任务：建议时长条，已做的部分填满
-  out.push(h('h2', { class: 'section-title' }, '今天的工作量'));
+  out.push(h('h2', { class: 'section-title' }, '今天花多久'));
   if (!items.length) out.push(h('p', { class: 'empty' }, S.tasks.length ? '今天没有分到时间的任务。' : '还没有任务。去“填写”添加。'));
   else out.push(h('ul', { class: 'bars' }, items.map(barRow)));
 
@@ -419,14 +413,15 @@ function viewToday() {
   const goals = S.tasks.filter((t) => t.status === 'active').map((t) => infoById(t.id))
     .sort((a, b) => (a.deadlineMs ?? Infinity) - (b.deadlineMs ?? Infinity));
   if (goals.length) {
-    out.push(h('h2', { class: 'section-title' }, '要完成的'));
+    const estimated = goals.filter(t => t.remaining != null);
+    const pending = goals.length - estimated.length;
+    const remaining = estimated.reduce((sum, t) => sum + t.remaining, 0);
+    const summary = estimated.length ? '合计还需 ' + fmtMin(remaining) : '剩余工作量待估算';
+    out.push(h('h2', { class: 'section-title' }, '要完成的 · ' + summary));
+    if (pending && estimated.length) out.push(h('p', {class:'hint'}, '另有 ' + pending + ' 项待估算'));
     out.push(h('ul', { class: 'bars' }, goals.map(goalRow)));
-    out.push(h('p', { class: 'hint', style: 'margin-top:8px' }, '绿色是已折算的成果，空白是预计剩余工作量。'));
+    out.push(h('p', { class: 'hint', style: 'margin-top:8px' }, '绿色表示已记录的进度，空白表示预计剩余工作量。'));
   }
-  const upcoming = p.days.filter(d => d.date > today && d.tasks.length).slice(0, 7);
-  if (upcoming.length) out.push(h('details', {class:'more'}, h('summary', {}, '接下来几天'),
-    ...upcoming.map(d => h('p', {class:'hint'}, md(d.date) + ' · ' +
-      d.tasks.map(t => t.title + ' ' + fmtMin(t.minutes)).join('，')))));
   return out;
 }
 
@@ -436,16 +431,15 @@ function goalRow(info) {
   const known = info.cumulative !== null && info.remaining !== null;
   const total = known ? info.cumulative + info.remaining : null;
   const pct = known && total > 0 ? Math.round((info.cumulative / total) * 100) : 0;
-  let bottom;
-  if (known) bottom = h('span', {}, info.remaining === 0 ? h('span', { class: 'ok' }, '估计已完成') : `还要 ${fmtMin(info.remaining)}`, info.shortfallMin > 0 ? h('span', { class: 'red' }, `；来不及，缺 ${fmtMin(info.shortfallMin)}`) : null);
-  else if (info.remaining === null) bottom = h('span', {}, '还要多久：等 规划助手 估算');
-  else bottom = h('a', { class: 'red', href: '#input' }, `之前花了多久未知（记录以来 ${fmtMin(info.loggedTotal)}），去填写`);
+  const bottom = h('span', {}, info.cumulative == null ? '累计进度待确认' :
+    ((info.creditBased || info.credited != null) ? '累计折算 ' : '累计投入 ') + fmtMin(info.cumulative),
+    info.shortfallMin > 0 ? h('span', {class:'red'}, '；截止前缺 ' + fmtMin(info.shortfallMin)) : null);
   return h('li', { class: 'bar-row' },
     h('div', { class: 'bar-top' },
       h('button', { class: 'bar-title', onclick: () => taskSheet(info.id) }, info.title),
-      h('span', { class: 'bar-nums' }, known ? [h('b', { 'data-count': `g-${info.id}`, 'data-min': info.cumulative }, fmtMin(info.cumulative)), ` / ${fmtMin(total)}`] : '—')),
+      h('span', { class: 'bar-nums' }, info.remaining == null ? '待估算' : ['还需 ', h('b', {}, fmtMin(info.remaining))])),
     h('div', { class: 'bar-meta' }, due, info.credited !== null && info.credited !== undefined ? ' · 按估算工作量' : ''),
-    h('div', { class: `bar-track${known ? '' : ' unknown'}`, role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': known ? String(pct) : null, 'aria-label': known ? `${info.title} ${info.credited != null ? '折算完成' : '已投入'} ${pct}%` : `${info.title} 进度未知` },
+    h('div', { class: `bar-track${known ? '' : ' unknown'}`, role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': known ? String(pct) : null, 'aria-label': known ? `${info.title} ${(info.creditBased || info.credited != null) ? '折算完成' : '已投入'} ${pct}%` : `${info.title} 进度未知` },
       known ? h('span', { 'data-bar': `g-${info.id}`, 'data-pct': pct }) : null),
     h('div', { class: 'bar-bottom' }, bottom));
 }
@@ -455,12 +449,12 @@ function barRow(info) {
   const logged = info.todayLogged || 0;
   const pct = sugg > 0 ? Math.min(100, Math.round((logged / sugg) * 100)) : logged ? 100 : 0;
   const done = info.todayStill === 0;
-  const status = info.todayLogged === null ? '还没记录' : done ? (logged > sugg ? (info.credited != null ? '今日折算目标已完成' : `完成，多做了 ${fmtMin(logged - sugg)}`) : '完成') : `还需 ${fmtMin(info.todayStill)}`;
+  const status = info.todayLogged === null ? '还没记录' : done ? (logged > sugg ? ((info.creditBased || info.credited != null) ? '今日折算目标已完成' : `完成，多做了 ${fmtMin(logged - sugg)}`) : '完成') : `还需 ${fmtMin(info.todayStill)}`;
   return h('li', { class: 'bar-row' },
     h('div', { class: 'bar-top' },
       h('button', { class: 'bar-title', onclick: () => taskSheet(info.id) }, info.title),
       h('span', { class: 'bar-nums' }, h('b', { 'data-count': `t-${info.id}`, 'data-min': logged }, fmtMin(logged)), ` / ${fmtMin(sugg)}`)),
-    h('div', { class: `bar-track${done ? ' done' : ''}`, role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(sugg), 'aria-valuenow': String(logged), 'aria-label': `${info.title} 今天${info.credited != null ? "折算完成" : "已投入"} ${fmtMin(logged)}，建议 ${fmtMin(sugg)}` },
+    h('div', { class: `bar-track${done ? ' done' : ''}`, role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(sugg), 'aria-valuenow': String(logged), 'aria-label': `${info.title} 今天${(info.creditBased || info.credited != null) ? "折算完成" : "已投入"} ${fmtMin(logged)}，建议 ${fmtMin(sugg)}` },
       h('span', { 'data-bar': `t-${info.id}`, 'data-pct': pct })),
     h('div', { class: 'bar-bottom' },
       h('span', { class: done ? 'ok' : '' }, info.todayCredit != null ? `折算完成 ${fmtMin(info.todayCredit)}；` : '', status,
@@ -468,7 +462,7 @@ function barRow(info) {
         info.shortfallMin > 0 ? h('span', { class: 'red' }, `；按现在的估算来不及，缺 ${fmtMin(info.shortfallMin)}`) : null),
       h('span', { class: 'bar-actions' },
         h('button', { class: 'text-btn', onclick: () => todayAdjustSheet(info) }, '调整'),
-        null)));
+        h('button', { class: 'btn small', onclick: () => logSheet(info.id) }, '＋ 记录'))));
 }
 
 function habitChip(x, date) {
@@ -505,7 +499,7 @@ function missingItems() {
     if (info.state === 'overdue') list.push({ key: `over-${t.id}`, kind: 'overdue', t, required: true });
     if (info.state === 'due_unknown_time') list.push({ key: `dut-${t.id}`, kind: 'time', t, required: true });
     if (t.deadline_date && !t.deadline_time && info.state !== 'due_unknown_time' && info.state !== 'overdue') list.push({ key: `time-${t.id}`, kind: 'time', t, required: false });
-    
+    if (!t.historical_known) list.push({ key: `hist-${t.id}`, kind: 'history', t, required: false });
     if (t.deadline_tentative) list.push({ key: `tent-${t.id}`, kind: 'tentative', t, required: false });
   }
   return list;
@@ -522,7 +516,7 @@ function missingCard(m) {
       e.preventDefault();
       act(() => api('PATCH', 'settings', { version: S.settings.version, patch: { ...readForm(f), life_reserve_minutes: S.settings.life_reserve_minutes ?? TRIAL.life_reserve_minutes, timezone: S.settings.timezone, horizon_days: S.settings.horizon_days }, reason: '首次填写作息' }), '已保存');
     });
-    return todoCard('作息', '睡多久、几点起。按你的作息调整后保存。', f);
+    return todoCard('作息', '睡多久、几点起。确认或调整下方的默认作息。', f);
   }
   const t = m.t;
   const save = (patch, reason, msg, ev) => {
@@ -541,6 +535,13 @@ function missingCard(m) {
       h('button', { class: 'btn primary small', type: 'submit' }, '保存'));
     f.addEventListener('submit', (e) => { e.preventDefault(); save(readForm(f), '填写截止时刻', '已保存', e); });
     return todoCard(t.title, `${md(t.deadline_date)} 截止，几点？不知道就先空着，截止当天不会再排时间。`, f);
+  }
+  if (m.kind === 'history') {
+    const f = h('form', { class: 'inline-form' },
+      inp('historical_minutes', { type: 'number', min: '0', step: '0.5', 'data-type': 'hours', required: true, placeholder: '小时', 'aria-label': '之前花了多少小时' }),
+      h('button', { class: 'btn primary small', type: 'submit' }, '保存'));
+    f.addEventListener('submit', (e) => { e.preventDefault(); save({ ...readForm(f), historical_known: true }, '填写之前的投入', '已保存', e); });
+    return todoCard(t.title, '开始用这个工具前，大概已经花了多少小时？（没花过填 0；不知道就空着，进度会显示未知）', f);
   }
   if (m.kind === 'tentative') {
     return todoCard(t.title, `截止时间 ${md(t.deadline_date)} ${t.deadline_time || ''} 还是暂定的。确认了吗？`,
@@ -568,7 +569,7 @@ function viewInput() {
     out.push(h('h2', { class: 'section-title' }, `等 规划助手 估算（${waiting.length}）`));
     out.push(h('div', { class: 'todo' },
       h('div', { class: 'todo-q' }, h('strong', {}, waiting.map((t) => t.title).join('、')),
-        h('span', {}, '回到项目对话，说「帮我估算这些任务」。'))));
+        h('span', {}, '还要多久由 规划助手 根据任务要求、课程资料和你的进度记录来估算，你不用填。目前还没有设置定时分析，需要你在 规划助手 里说一句“分析一下规划器里的任务”。'))));
   }
   if (opt.length) {
     out.push(h('h2', { class: 'section-title' }, `可以补充（${opt.length}）`));
@@ -582,7 +583,10 @@ function viewInput() {
     h('button', { class: 'add-btn', onclick: () => habitSheet(null) }, h('b', {}, '习惯'), h('span', {}, '跑步、阅读…')),
     h('button', { class: 'add-btn', onclick: () => eventSheet(null) }, h('b', {}, '固定安排'), h('span', {}, '上课、实验、上班')),
     h('button', { class: 'add-btn', onclick: offDaySheet }, h('b', {}, '某天没空'), h('span', {}, '那天不安排任务'))));
-
+  if (!S.tasks.length && S.examPresets?.length) {
+    out.push(h('p', { class: 'hint', style: 'margin-top:10px' }, '也可以一键录入交接文档里的三门暂定考试：',
+      h('button', { class: 'text-btn', onclick: addExams }, '录入三门暂定考试')));
+  }
 
   out.push(h('h2', { class: 'section-title' }, '已有内容'));
   const tabs = [['task', `任务 ${S.tasks.length}`], ['habit', `习惯 ${S.habits.length}`], ['event', `固定安排 ${S.events.length}`]];
@@ -595,10 +599,36 @@ function viewInput() {
 }
 
 // ---------- 记录与任务详情 ----------
+function logForm(info, t, close) {
+  const form = h('form', { class: 'form' },
+    field('做了多久（小时）', inp('minutes', { type: 'number', min: '0', step: '0.25', inputmode: 'decimal', 'data-type': 'hours', autofocus: true })),
+    h('div', { class: 'quick' }, [[15, '15分'], [30, '30分'], [60, '1小时'], [120, '2小时']].map(([m, l]) => h('button', { type: 'button', class: 'btn small', onclick: (e) => {
+      const el = e.target.form.elements.minutes; el.value = String(Math.round(((Number(el.value) || 0) + m / 60) * 100) / 100);
+    } }, `+${l}`))),
+    field('日期', inp('date', { type: 'date', value: S.plan.today, required: true })),
+    field('做了什么、做到哪里（可选）', inp('note', { placeholder: '例如：第 3 章习题做完，第 4 章看了一半' })),
+    h('p', { class: 'hint' }, '实际用时可以留空。完成量由规划助手根据你在项目对话中汇报的成果折算。'),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, '保存记录')));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = readForm(form);
+    if (d.minutes === null && !d.note) { toast('填一下做了多久或做到哪里', true); return; }
+    const ok = await act(() => api('POST', 'logs', { task_id: info.id, date: d.date, minutes: d.minutes, note: d.note }), '已保存');
+    if (ok && close) close();
+  });
+  return form;
+}
+
+function logSheet(id) {
+  const info = infoById(id), t = taskById(id);
+  openSheet(`记录 · ${t.title}`, (close) => logForm(info, t, close));
+}
+
 function taskSheet(id) {
   const t = taskById(id), info = infoById(id);
   openSheet(t.title, (close) => {
     const pct = info.progress === null ? null : Math.round(info.progress * 100);
+    const logs = S.logs.filter((l) => l.task_id === id).slice().reverse();
     const overrides = S.planOverrides.filter((o) => o.task_id === id);
     const ovForm = h('form', { class: 'form' },
       h('div', { class: 'pair' }, field('日期', inp('date', { type: 'date', value: S.plan.today, required: true })),
@@ -615,18 +645,26 @@ function taskSheet(id) {
         info.state !== 'scheduled' && STATE_NOTE[info.state] ? `。${STATE_NOTE[info.state]}` : ''),
       h('div', { class: 'facts' },
         h('div', {}, h('div', { class: 'k' }, '估计还要'), h('div', { class: 'v' }, fmtMin(info.remaining, '等 规划助手 估算'))),
-        h('div', {}, h('div', { class: 'k' }, '累计折算'), h('div', { class: 'v' }, info.cumulative !== null ? fmtMin(info.cumulative) : '未知')),
+        h('div', {}, h('div', { class: 'k' }, (info.creditBased || info.credited != null) ? '累计折算' : '已经投入'), h('div', { class: 'v' }, info.cumulative !== null ? fmtMin(info.cumulative) : '未知')),
         info.baselineMin !== null ? h('div', {}, h('div', { class: 'k' }, '平均每天'), h('div', { class: 'v' }, fmtMin(info.baselineMin))) : null,
         info.shortfallMin > 0 ? h('div', {}, h('div', { class: 'k' }, '时间缺口'), h('div', { class: 'v', style: 'color:var(--tomato)' }, fmtMin(info.shortfallMin))) : null),
       pct !== null
-        ? [h('div', { class: 'bar' }, h('span', { style: `width:${pct}%` })), h('p', { class: 'hint' }, `${pct}%：按已折算工作量占当前总估算的比例计算`)]
+        ? [h('div', { class: 'bar' }, h('span', { style: `width:${pct}%` })), h('p', { class: 'hint' }, (info.creditBased || info.credited != null) ? `${pct}%：按已折算工作量占当前总估算的比例计算` : `${pct}%：按目前耗时估算（已投入 ÷ 已投入加剩余），不代表掌握程度`)]
         : h('p', { class: 'hint' }, `进度未知：${!info.historicalKnown ? `开始记录前的投入未知（记录以来 ${fmtMin(info.loggedTotal)}）` : '还要多久等 规划助手 估算'}`),
       t.estimate_basis ? h('p', { class: 'hint' }, `${t.estimate_updated_by === 'codex' ? '规划助手 ' : ''}估算依据：${t.estimate_basis}${t.estimate_uncertainty ? `；${t.estimate_uncertainty}` : ''}${t.estimate_updated_at ? `（${localTime(t.estimate_updated_at)}）` : ''}`) : null,
       codexUndo(t),
-      ...S.workCredits.filter(c => c.task_id === id).slice().reverse().map(c =>
+      ...(S.workCredits || []).filter(c => c.task_id === id).slice().reverse().map(c =>
         h('p', { class: 'hint' }, (c.date_known ? c.date : '日期待定') + ' · ' + fmtMin(c.minutes) + ' · ' + c.basis)),
+      info.state !== 'done' ? [h('hr', { class: 'divider' }), logForm(info, t, close)] : null,
       h('hr', { class: 'divider' }),
       h('details', { class: 'more' }, h('summary', {}, '编辑任务'), taskForm(t, close)),
+      h('details', { class: 'more' }, h('summary', {}, `历史记录（${logs.length}）`),
+        logs.length ? h('ul', { class: 'rows' }, logs.map((l) => h('li', { class: 'row' },
+          h('span', { class: 'time-col' }, l.date.slice(5)),
+          h('span', { class: 'row-main', style: 'cursor:default' }, h('span', { class: 'row-title' }, fmtMin(l.minutes, '—')), h('span', { class: 'row-meta' }, l.note || '')),
+          h('button', { class: 'text-btn danger', onclick: async () => {
+            if (await confirmSheet('删除这条记录？', [`${l.date} ${fmtMin(l.minutes, '')} ${l.note || ''}`], { confirmText: '删除', danger: true })) act(() => api('DELETE', `logs/${l.id}`, { version: l.version }), '已删除');
+          } }, '删除')))) : h('p', { class: 'empty' }, '还没有记录。')),
       h('details', { class: 'more' }, h('summary', {}, `指定某天做多久（${overrides.length}）`),
         overrides.map((o) => h('p', { class: 'small' }, `${o.date}：${fmtMin(o.minutes)}（${o.actor === 'codex' ? '规划助手' : '手动'}${o.reason ? `，${o.reason}` : ''}）`,
           h('button', { class: 'text-btn', onclick: () => act(() => api('DELETE', `plan-overrides/${o.id}`, { version: o.version, reason: '恢复自动计算' }), '已恢复自动') }, '恢复自动'))),
@@ -649,6 +687,9 @@ function codexUndo(t) {
 function taskForm(t, close) {
   const isNew = !t;
   t = t || { deadline_tz: S.settings.timezone, historical_known: false, status: 'active' };
+  const histKnown = inp('historical_known', { type: 'checkbox', checked: !!t.historical_known });
+  const histMin = inp('historical_minutes', { type: 'number', min: '0', step: '0.25', 'data-type': 'hours', value: toHours(t.historical_minutes), disabled: !t.historical_known });
+  histKnown.addEventListener('change', () => { histMin.disabled = !histKnown.checked; });
   const form = h('form', { class: 'form' },
     field('任务', inp('title', { value: t.title || '', required: true, placeholder: '例如：完成研究报告' })),
     h('div', { class: 'pair' },
@@ -659,6 +700,9 @@ function taskForm(t, close) {
     h('details', { class: 'more' }, h('summary', {}, '更多'),
       h('div', { class: 'form' },
         field('时区', inp('deadline_tz', { value: t.deadline_tz || S.settings.timezone, list: 'tz-list' })),
+        tick(histKnown, '我知道开始用这个工具前大概做了多久'),
+        field('之前做了（小时）', histMin),
+        h('p', { class: 'hint' }, '不勾选就记为“未知”，不会当成 0。'),
         !isNew ? field('状态', sel('status', [['active', '进行中'], ['paused', '暂停'], ['done', '已完成'], ['archived', '归档']], t.status)) : null)),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, isNew ? '添加任务' : '保存'),
       !isNew && !S.logs.some((l) => l.task_id === t.id) ? h('button', { class: 'btn danger', type: 'button', onclick: async () => {
@@ -669,7 +713,7 @@ function taskForm(t, close) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = readForm(form);
-
+    if (!d.historical_known) d.historical_minutes = null;
     const ok = isNew ? await act(() => api('POST', 'tasks', d), '已添加') : await act(() => api('PATCH', `tasks/${t.id}`, { version: t.version, patch: d, reason: '用户在网页中编辑' }), '已保存');
     if (ok && close) close();
   });
@@ -810,6 +854,16 @@ function existingList(tab) {
     }))));
   }
   return out;
+}
+
+async function addExams() {
+  const ok = await confirmSheet('录入三门暂定考试', ['添加 3 个任务，截止时间标为暂定，复习时长和之前投入为未知。之后随时可以改。'], { confirmText: '录入' });
+  if (!ok) return;
+  act(async () => {
+    for (const [title, date, time] of S.examPresets) {
+      await api('POST', 'tasks', { title, deadline_date: date, deadline_time: time, deadline_tz: 'Australia/Sydney', deadline_tentative: true, historical_known: false, notes: '考试时间表暂定；复习工作量、考核权重与范围尚未分析。' });
+    }
+  }, '已录入');
 }
 
 // ---------- 设置 ----------
@@ -972,7 +1026,11 @@ async function poll() {
     const d = await (await fetch('/api/health')).json();
     if (offline) { offline = false; banner(null); }
     if (lastRev !== null && d.dataRev !== lastRev) {
-      if (document.visibilityState === 'visible' && (!location.hash || location.hash === '#today') && !document.querySelector('dialog[open]')) { await load(); return; }
+      if (document.visibilityState === 'visible' && (!location.hash || location.hash === '#today') && !document.querySelector('dialog[open]')) {
+        await load();
+        banner(null);
+        return;
+      }
       banner([h('span', {}, '数据在别处更新了（例如 规划助手）。'), h('button', { class: 'btn small', onclick: () => { banner(null); load(); } }, '载入最新')]);
     }
     if (S && new Date().toLocaleDateString('en-CA', { timeZone: S.settings.timezone }) !== S.plan.today) load();
