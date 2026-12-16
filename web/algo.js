@@ -306,11 +306,27 @@ function computePlan(input) {
 
   // 每日任务上限：用户自己设定的优先；“自动”时用 Codex 的建议，没有建议就按当前任务量自动算出（见下方）
   const capMode = settings.daily_cap_mode || 'user';
+  // 用户写了“只有这些时段有空”：只在这些时段里排任务，生活时间已在时段之外，不再另扣；没列到的日子不排
+  const freeWindows = settings.free_windows || [];
+  const freeIntervalsOf = (d) => freeWindows
+    .filter((w) => !w.weekdays || w.weekdays.includes(T.weekday(d)))
+    .map((w) => [T.zonedToMs(d, w.start, tz), T.zonedToMs(w.end <= w.start ? T.addDays(d, 1) : d, w.end, tz)]);
   const physicalBetween = (d, from, to) => {
     const { wake, bed } = windowOf(d);
     const a = Math.max(from, wake), b = Math.min(to, bed);
     const full = Math.max(1, (bed - wake) / MIN);
     if (b <= a) return { windowMin: 0, fixedMin: 0, lifeMin: 0, physical: 0 };
+    if (freeWindows.length) {
+      const busy = blocks.map((x) => [x.blockStart, x.blockEnd]);
+      let windowMin = 0, fixedMin = 0;
+      for (const [fa, fb] of freeIntervalsOf(d)) {
+        const x = Math.max(a, fa), y = Math.min(b, fb);
+        if (y <= x) continue;
+        windowMin += (y - x) / MIN;
+        fixedMin += unionMinutes(busy, x, y);
+      }
+      return { windowMin, fixedMin, lifeMin: 0, physical: Math.max(0, Math.floor(windowMin - fixedMin)) };
+    }
     const windowMin = (b - a) / MIN;
     const fixedMin = unionMinutes(blocks.map((x) => [x.blockStart, x.blockEnd]), a, b);
     const lifeMin = settings.life_reserve_minutes * Math.min(1, windowMin / full);
@@ -363,12 +379,14 @@ function computePlan(input) {
     ? sum(habits.filter(h => habitScheduledOn(h, date) && !habitLogs.some(l =>
       l.date === date && l.habit_id === h.id && l.status === 'done')).map(h => h.minutes_per_session)) : 0]));
   const taskCapOf = (d, g, noCap) => Math.min(Math.max(0, dayMap.get(d).capacity.physicalMin - reservedHabits.get(d)), limitOf(d, g, noCap));
-  // 截止当天只计算截止时刻之前的容量
+  // 截止当天只计算截止前 1 小时之前的容量（留给提交、赶去考场）；剩下不到 30 分钟就不排，
+  // 免得早上 9 点考试还在当天早上排一小段任务
+  const DEADLINE_BUFFER_MIN = 60, MIN_USEFUL_MIN = 30;
   const limitOnDeadlineDay = (d, info, g, noCap) => {
     const day = dayMap.get(d);
     if (d !== info.lastDay || !tasks.find((t) => t.id === info.id).deadline_time) return Infinity;
-    const p = physicalBetween(d, day.fromMs, Math.min(day.bedMs, info.deadlineMs)).physical;
-    return Math.min(p, limitOf(d, g, noCap));
+    const p = physicalBetween(d, day.fromMs, Math.min(day.bedMs, info.deadlineMs - DEADLINE_BUFFER_MIN * MIN)).physical;
+    return Math.min(p < MIN_USEFUL_MIN ? 0 : p, limitOf(d, g, noCap));
   };
 
   // ---- 锁定的分配：今日计划快照与用户/Codex 的计划调整 ----

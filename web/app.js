@@ -305,7 +305,8 @@ function importText(raw) {
   try { d = JSON.parse(s.slice(at, end + 1)); } catch (e) { toast(`数据格式有误：${e.message}`, true); return; }
   const r = Core.build(d, Date.now(), { viewerTz });
   if (!r.ok) { toast(r.fatal, true); return; }
-  if (!d.updated_at) d.updated_at = new Date().toISOString();
+  // 粘贴的就是用户眼下最新的计划：更新时间由网页按本机时间写，不信 AI 写的（聊天 AI 常常不知道现在几点）
+  d.updated_at = new Date().toISOString();
   if (!store.set('imported', d)) { toast('这个浏览器不允许保存数据', true); return; }
   toast(r.errors.length ? `已导入，有 ${r.errors.length} 处问题` : '已导入');
   location.hash = '#today';

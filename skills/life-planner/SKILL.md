@@ -133,7 +133,8 @@ window.PLAN_DATA = {
 
 要点：
 
-- `updated_at` 每次写都改成现在（带时区）；网页靠它判断哪份数据最新。`timezone` 写用户所在地的 IANA 名称，不确定就删掉这项（按用户电脑的时区）。
+- `updated_at` 每次写都改成现在（带时区）：用 prepare 输出的本机时间，不要照抄示例，也不要为了比旧值晚而自己编；网页靠它判断哪份数据最新。不知道现在几点（纯聊天 AI）就不写，网页导入时会自动填。`timezone` 写用户所在地的 IANA 名称，不确定就删掉这项（按用户电脑的时区）。
+- 用户说「只有晚上 7–10 点有空」这类话，写 `settings.free_time`（见 `references/data-format.md`），不要用每天上限凑。
 - `settings` 没问过就写 `null` 或不写：默认睡 8 小时、7:30 起床、生活 3 小时；`daily_max_hours: null` 表示自动取够按时完成的最少时长。
 - 剩余工作量 = 各阶段 `hours` − 已折算的进度，网页自动算。不写 `remaining_hours`，不手动减。
 - `deadline` 写 `"YYYY-MM-DD"` 或 `"YYYY-MM-DD HH:MM"`。用户没给就定一个暂定日期、标 `"deadline_tentative": true`，并在第 4 步问；没有截止的任务网页不排。

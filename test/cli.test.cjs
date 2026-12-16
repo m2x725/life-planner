@@ -191,6 +191,12 @@ test('Python 版：检查、剩余小时、打包和取出与 Node 版互通', {
   assert.equal(r.code, 1);
   assert.match(r.err, /不是合格的 JSON/);
 
+  writeData(bad, mini({ settings: { free_time: [{ start: '19:00', end: '19:00' }] } }));
+  r = py(['check', bad], box);
+  assert.equal(r.code, 1);
+  assert.match(r.out + r.err, /free_time\[0\]/);
+  assert.equal(node(['check', bad], box).code, 1);
+
   r = py(['prepare'], box);
   assert.equal(r.code, 0, r.err);
   assert.equal(fs.readFileSync(path.join(box.home, '我的规划', '规划.html'), 'utf8'), template);

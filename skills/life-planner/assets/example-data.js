@@ -39,6 +39,7 @@ window.PLAN_DATA = {
       "deadline_tentative": true,
       "confidence": "低",
       "basis": "题库约 1500 题，刷题约 100 题/小时 15h + 模拟考 5 次 4h",
+      "uncertainty": "考试日期没确认，刷题速度还没实测（慢的话会偏多）",
       "stages": [
         { "title": "刷完题库", "hours": 15, "status": "todo" },
         { "title": "模拟考 5 次", "hours": 4, "status": "todo" }

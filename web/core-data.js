@@ -93,7 +93,7 @@ function normalize(raw, opts = {}) {
 
   // ---- 作息与偏好：没写就用默认值，并记下“按默认”供网页和 AI 提示 ----
   const s = isObj(raw.settings) ? raw.settings : {};
-  if (raw.settings !== undefined && !isObj(raw.settings)) err('settings', '应为对象');
+  if (raw.settings !== undefined && raw.settings !== null && !isObj(raw.settings)) err('settings', '应为对象');
   const numSetting = (key, lo, hi, label) => {
     const v = s[key];
     if (v === undefined || v === null || v === '') { d.settings[key] = DEFAULTS[key]; if (DEFAULTS[key] !== null) d.defaulted.push(key); return; }
@@ -109,6 +109,24 @@ function normalize(raw, opts = {}) {
   if (s.priority === undefined || s.priority === null || s.priority === '') d.settings.priority = DEFAULTS.priority;
   else if (['deadline', 'habit'].includes(s.priority)) d.settings.priority = s.priority;
   else { err('settings.priority', '只能是 "deadline"（先保截止）或 "habit"（先保习惯）'); d.settings.priority = DEFAULTS.priority; }
+  // 只有这些时段能做任务（例如“只有晚上 7–10 点有空”）；不写 = 醒着的时间都可以
+  d.settings.free_time = [];
+  if (s.free_time !== undefined && s.free_time !== null) {
+    if (!Array.isArray(s.free_time)) err('settings.free_time', '应为数组，如 [{ "weekdays": [1,2,3,4,5], "start": "19:00", "end": "22:00" }]');
+    else s.free_time.forEach((w, i) => {
+      const where = `settings.free_time[${i}]`;
+      if (!isObj(w)) { err(where, '应为对象'); return; }
+      const start = parseClock(w.start), end = parseClock(w.end);
+      if (!start || !end || start === end) { err(where, 'start / end 应为 HH:MM，且不能相同'); return; }
+      let weekdays = null;
+      if (w.weekdays !== undefined && w.weekdays !== null) {
+        const list = Array.isArray(w.weekdays) ? w.weekdays : [w.weekdays];
+        weekdays = list.map(parseWeekday);
+        if (!weekdays.length || weekdays.some((x) => x === null)) { err(where, 'weekdays 应为 1–7 的数字（1 = 周一，7 = 周日）'); return; }
+      }
+      d.settings.free_time.push({ weekdays, start, end });
+    });
+  }
 
   // ---- 任务 ----
   if (raw.tasks !== undefined && !Array.isArray(raw.tasks)) err('tasks', '应为数组');
@@ -279,7 +297,7 @@ function toInput(d) {
   const tz = d.timezone, s = d.settings;
   const settings = {
     configured: 1, timezone: tz, sleep_minutes: Math.round(s.sleep_hours * 60), wake_time: s.wake_time,
-    life_reserve_minutes: Math.round(s.life_hours * 60), horizon_days: HORIZON_DAYS,
+    life_reserve_minutes: Math.round(s.life_hours * 60), horizon_days: HORIZON_DAYS, free_windows: s.free_time,
     daily_cap_mode: s.daily_max_hours === null ? 'ai' : 'user',
     daily_task_cap_minutes: s.daily_max_hours === null ? null : Math.round(s.daily_max_hours * 60), ai_daily_cap_minutes: null,
   };

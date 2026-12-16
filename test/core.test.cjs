@@ -39,6 +39,39 @@ test('示例数据：没有错误，剩余由阶段算出，范围按把握', ()
   assert.equal(minutesOn(r, '2026-12-25', 'exam'), 0);
 });
 
+test('settings 写 null 等于没写：按默认作息，不报错（Node 和 Python 一致）', () => {
+  const r = build({ ...mini(), settings: null }, '2026-12-16', '09:00');
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.ok, true);
+});
+
+test('free_time：只在列出的时段排任务，没列到的日子不排，时段里的固定安排照扣', () => {
+  // 周三到周日；只有工作日 19–22 点有空，周四 20–21 点有事
+  const r = build(mini({
+    settings: { free_time: [{ weekdays: [1, 2, 3, 4, 5], start: '19:00', end: '22:00' }] },
+    fixed: [{ title: '组会', date: '2026-12-17', start: '20:00', end: '21:00' }],
+  }), '2026-12-16', '10:00');
+  assert.deepEqual(r.errors, []);
+  const cap = (date) => r.plan.days.find((d) => d.date === date).capacity.physicalMin;
+  assert.deepEqual(['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'].map(cap), [180, 120, 180, 0, 0]);
+  assert.equal(minutesOn(r, '2026-12-19', 'book'), 0);
+  assert.ok(minutesOn(r, '2026-12-17', 'book') <= 120);
+  assert.ok(task(r, 'book').shortfallMin > 0 || r.plan.warnings.some((w) => w.taskId === 'book'), '480 分钟排不下 600 分钟要提示');
+  // 写错的时段报错，不会让网页崩掉
+  const bad = build(mini({ settings: { free_time: [{ start: '19:00', end: '19:00' }, 'x'] } }));
+  assert.equal(bad.errors.length, 2);
+});
+
+test('截止当天只排到截止前 1 小时；早上的考试当天不排', () => {
+  const morning = build(mini({ tasks: [{ id: 'exam', title: '考试', deadline: '2026-12-18 09:00', confidence: '中', basis: 'x', stages: [{ id: 'a', title: '复习', hours: 3 }], progress: [] }] }));
+  assert.equal(minutesOn(morning, '2026-12-18', 'exam'), 0);
+  assert.equal(minutesOn(morning, '2026-12-16', 'exam') + minutesOn(morning, '2026-12-17', 'exam'), 180);
+  // 明天 10:30 截止、工作量排不满：明天 7:30 起床，只能用到 9:30（今天的建议按早上的快照固定，所以看明天）
+  const late = build(mini({ tasks: [{ id: 'hw', title: '作业', deadline: '2026-12-17 10:30', confidence: '中', basis: 'x', stages: [{ id: 'a', title: '写', hours: 30 }], progress: [] }] }));
+  const m = minutesOn(late, '2026-12-17', 'hw');
+  assert.ok(m > 0 && m <= 120, `应在 0–120 分钟之间，实际 ${m}`);
+});
+
 test('没指明阶段的进度按顺序填进未完成阶段；折算满但没标 done 会提醒', () => {
   const d = mini();
   d.tasks[0].stages = [{ id: 'a', title: '第一部分', hours: 4 }, { id: 'b', title: '第二部分', hours: 6 }];

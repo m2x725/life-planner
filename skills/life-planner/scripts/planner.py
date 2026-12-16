@@ -334,6 +334,14 @@ def basic_check(raw):
     wake = (settings or {}).get('wake_time')
     if wake not in (None, '') and not valid_clock(wake):
         errors.append('settings.wake_time：应为 HH:MM')
+    free = (settings or {}).get('free_time')
+    if free is not None:
+        if not isinstance(free, list):
+            errors.append('settings.free_time：应为数组')
+        else:
+            for i, w in enumerate(free):
+                if not isinstance(w, dict) or not valid_clock(w.get('start')) or not valid_clock(w.get('end')) or w.get('start') == w.get('end'):
+                    errors.append('settings.free_time[%d]：start / end 应为 HH:MM，且不能相同' % i)
 
     tasks = raw.get('tasks', [])
     if not isinstance(tasks, list):

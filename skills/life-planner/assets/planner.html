@@ -692,11 +692,27 @@ function computePlan(input) {
 
   // 每日任务上限：用户自己设定的优先；“自动”时用 Codex 的建议，没有建议就按当前任务量自动算出（见下方）
   const capMode = settings.daily_cap_mode || 'user';
+  // 用户写了“只有这些时段有空”：只在这些时段里排任务，生活时间已在时段之外，不再另扣；没列到的日子不排
+  const freeWindows = settings.free_windows || [];
+  const freeIntervalsOf = (d) => freeWindows
+    .filter((w) => !w.weekdays || w.weekdays.includes(T.weekday(d)))
+    .map((w) => [T.zonedToMs(d, w.start, tz), T.zonedToMs(w.end <= w.start ? T.addDays(d, 1) : d, w.end, tz)]);
   const physicalBetween = (d, from, to) => {
     const { wake, bed } = windowOf(d);
     const a = Math.max(from, wake), b = Math.min(to, bed);
     const full = Math.max(1, (bed - wake) / MIN);
     if (b <= a) return { windowMin: 0, fixedMin: 0, lifeMin: 0, physical: 0 };
+    if (freeWindows.length) {
+      const busy = blocks.map((x) => [x.blockStart, x.blockEnd]);
+      let windowMin = 0, fixedMin = 0;
+      for (const [fa, fb] of freeIntervalsOf(d)) {
+        const x = Math.max(a, fa), y = Math.min(b, fb);
+        if (y <= x) continue;
+        windowMin += (y - x) / MIN;
+        fixedMin += unionMinutes(busy, x, y);
+      }
+      return { windowMin, fixedMin, lifeMin: 0, physical: Math.max(0, Math.floor(windowMin - fixedMin)) };
+    }
     const windowMin = (b - a) / MIN;
     const fixedMin = unionMinutes(blocks.map((x) => [x.blockStart, x.blockEnd]), a, b);
     const lifeMin = settings.life_reserve_minutes * Math.min(1, windowMin / full);
@@ -749,12 +765,14 @@ function computePlan(input) {
     ? sum(habits.filter(h => habitScheduledOn(h, date) && !habitLogs.some(l =>
       l.date === date && l.habit_id === h.id && l.status === 'done')).map(h => h.minutes_per_session)) : 0]));
   const taskCapOf = (d, g, noCap) => Math.min(Math.max(0, dayMap.get(d).capacity.physicalMin - reservedHabits.get(d)), limitOf(d, g, noCap));
-  // 截止当天只计算截止时刻之前的容量
+  // 截止当天只计算截止前 1 小时之前的容量（留给提交、赶去考场）；剩下不到 30 分钟就不排，
+  // 免得早上 9 点考试还在当天早上排一小段任务
+  const DEADLINE_BUFFER_MIN = 60, MIN_USEFUL_MIN = 30;
   const limitOnDeadlineDay = (d, info, g, noCap) => {
     const day = dayMap.get(d);
     if (d !== info.lastDay || !tasks.find((t) => t.id === info.id).deadline_time) return Infinity;
-    const p = physicalBetween(d, day.fromMs, Math.min(day.bedMs, info.deadlineMs)).physical;
-    return Math.min(p, limitOf(d, g, noCap));
+    const p = physicalBetween(d, day.fromMs, Math.min(day.bedMs, info.deadlineMs - DEADLINE_BUFFER_MIN * MIN)).physical;
+    return Math.min(p < MIN_USEFUL_MIN ? 0 : p, limitOf(d, g, noCap));
   };
 
   // ---- 锁定的分配：今日计划快照与用户/Codex 的计划调整 ----
@@ -1045,7 +1063,7 @@ function normalize(raw, opts = {}) {
 
   // ---- 作息与偏好：没写就用默认值，并记下“按默认”供网页和 AI 提示 ----
   const s = isObj(raw.settings) ? raw.settings : {};
-  if (raw.settings !== undefined && !isObj(raw.settings)) err('settings', '应为对象');
+  if (raw.settings !== undefined && raw.settings !== null && !isObj(raw.settings)) err('settings', '应为对象');
   const numSetting = (key, lo, hi, label) => {
     const v = s[key];
     if (v === undefined || v === null || v === '') { d.settings[key] = DEFAULTS[key]; if (DEFAULTS[key] !== null) d.defaulted.push(key); return; }
@@ -1061,6 +1079,24 @@ function normalize(raw, opts = {}) {
   if (s.priority === undefined || s.priority === null || s.priority === '') d.settings.priority = DEFAULTS.priority;
   else if (['deadline', 'habit'].includes(s.priority)) d.settings.priority = s.priority;
   else { err('settings.priority', '只能是 "deadline"（先保截止）或 "habit"（先保习惯）'); d.settings.priority = DEFAULTS.priority; }
+  // 只有这些时段能做任务（例如“只有晚上 7–10 点有空”）；不写 = 醒着的时间都可以
+  d.settings.free_time = [];
+  if (s.free_time !== undefined && s.free_time !== null) {
+    if (!Array.isArray(s.free_time)) err('settings.free_time', '应为数组，如 [{ "weekdays": [1,2,3,4,5], "start": "19:00", "end": "22:00" }]');
+    else s.free_time.forEach((w, i) => {
+      const where = `settings.free_time[${i}]`;
+      if (!isObj(w)) { err(where, '应为对象'); return; }
+      const start = parseClock(w.start), end = parseClock(w.end);
+      if (!start || !end || start === end) { err(where, 'start / end 应为 HH:MM，且不能相同'); return; }
+      let weekdays = null;
+      if (w.weekdays !== undefined && w.weekdays !== null) {
+        const list = Array.isArray(w.weekdays) ? w.weekdays : [w.weekdays];
+        weekdays = list.map(parseWeekday);
+        if (!weekdays.length || weekdays.some((x) => x === null)) { err(where, 'weekdays 应为 1–7 的数字（1 = 周一，7 = 周日）'); return; }
+      }
+      d.settings.free_time.push({ weekdays, start, end });
+    });
+  }
 
   // ---- 任务 ----
   if (raw.tasks !== undefined && !Array.isArray(raw.tasks)) err('tasks', '应为数组');
@@ -1231,7 +1267,7 @@ function toInput(d) {
   const tz = d.timezone, s = d.settings;
   const settings = {
     configured: 1, timezone: tz, sleep_minutes: Math.round(s.sleep_hours * 60), wake_time: s.wake_time,
-    life_reserve_minutes: Math.round(s.life_hours * 60), horizon_days: HORIZON_DAYS,
+    life_reserve_minutes: Math.round(s.life_hours * 60), horizon_days: HORIZON_DAYS, free_windows: s.free_time,
     daily_cap_mode: s.daily_max_hours === null ? 'ai' : 'user',
     daily_task_cap_minutes: s.daily_max_hours === null ? null : Math.round(s.daily_max_hours * 60), ai_daily_cap_minutes: null,
   };
@@ -1691,7 +1727,8 @@ function importText(raw) {
   try { d = JSON.parse(s.slice(at, end + 1)); } catch (e) { toast(`数据格式有误：${e.message}`, true); return; }
   const r = Core.build(d, Date.now(), { viewerTz });
   if (!r.ok) { toast(r.fatal, true); return; }
-  if (!d.updated_at) d.updated_at = new Date().toISOString();
+  // 粘贴的就是用户眼下最新的计划：更新时间由网页按本机时间写，不信 AI 写的（聊天 AI 常常不知道现在几点）
+  d.updated_at = new Date().toISOString();
   if (!store.set('imported', d)) { toast('这个浏览器不允许保存数据', true); return; }
   toast(r.errors.length ? `已导入，有 ${r.errors.length} 处问题` : '已导入');
   location.hash = '#today';

@@ -32,8 +32,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view v0.2.0-preview.1 >/dev/null 2>&1; then
-            gh release create v0.2.0-preview.1 downloads/life-planner-skill.zip downloads/planner.html \
-              --target "$GITHUB_SHA" --prerelease --title "生活规划 0.2.0 · 通用版试用" \
-              --notes "任何 AI 都能装的通用版：固定五步（分析 → 预估时间 → 排计划 → 列出问题 → 生成网页），网页是免安装的单个 HTML 文件，双击打开。life-planner-skill.zip 是 skill 安装包，planner.html 是给没有 skill 功能的 AI 用的空白网页。安装方法见仓库首页。自动测试已在 Windows、macOS、Linux 上通过；网页只在 macOS 的 Chrome 上实际看过。"
+          if ! gh release view v0.2.0-preview.2 >/dev/null 2>&1; then
+            gh release create v0.2.0-preview.2 downloads/life-planner-skill.zip downloads/planner.html \
+              --target "$GITHUB_SHA" --prerelease --title "生活规划 0.2.0 · 通用版试用 2" \
+              --notes "试用 2 的变化：可以写「只有某些时段有空」（settings.free_time）；有具体时刻的截止，当天只排到截止前 1 小时；粘贴导入时由网页写入当前时间；新增 evals/ 测试题。任何 AI 都能装的通用版：固定五步（分析 → 预估时间 → 排计划 → 列出问题 → 生成网页），网页是免安装的单个 HTML 文件，双击打开。life-planner-skill.zip 是 skill 安装包，planner.html 是给没有 skill 功能的 AI 用的空白网页。安装方法见仓库首页。自动测试已在 Windows、macOS、Linux 上通过；网页只在 macOS 的 Chrome 上实际看过。"
           fi

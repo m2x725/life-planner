@@ -1,0 +1,54 @@
+[
+  {
+    "id": "s1-little-info",
+    "title": "新计划，信息很少",
+    "mode": "local",
+    "setup": "empty",
+    "message": "我下个月要考雅思，目标 6.5 分，帮我规划一下。",
+    "expect": { "tasks_min": 1, "questions_min": 1, "questions_max": 5, "need_tentative_or_question": true }
+  },
+  {
+    "id": "s2-two-tasks",
+    "title": "两个任务抢时间，有明确截止",
+    "mode": "local",
+    "setup": "empty",
+    "message": "这周要做两件事：数据库课程大作业，周五晚上 11 点前交，还剩 ER 图、写代码（大概 5 个接口）和实验报告；还有一篇 800 字英文短文，周四中午 12 点交，还没动笔。我每天晚上 7 点到 10 点有空，周四下午 2 点到 5 点有课。",
+    "expect": {
+      "tasks_min": 2,
+      "deadlines": [
+        { "match": "数据库|大作业", "deadline": "2026-12-18 23:00" },
+        { "match": "短文|英文|essay", "deadline": "2026-12-17 12:00" }
+      ],
+      "fixed_min": 1,
+      "free_time": true
+    }
+  },
+  {
+    "id": "s3-progress",
+    "title": "汇报进度（需要折算）",
+    "mode": "local",
+    "setup": "example",
+    "message": "今天报告又写了 900 字，大概花了 2 个小时。",
+    "expect": { "progress_added": { "task": "report", "count": 1, "stage": "draft", "hours_min": 1.5, "hours_max": 2.2 } }
+  },
+  {
+    "id": "s4-answers",
+    "title": "回答网页上的问题",
+    "mode": "local",
+    "setup": "example",
+    "message": "回答规划问题：q1 科目一定在 2027 年 1 月 6 日上午 9 点考；q2 报告要 3000 字，至少要 4 张图。",
+    "expect": {
+      "questions_removed": ["q1", "q2"],
+      "deadlines": [{ "match": "科目一|驾照", "deadline": "2027-01-06 09:00", "allow_earlier": true, "tentative": false }],
+      "stage_hours_grow": { "task": "report", "stage_match": "图", "more_than": 3 }
+    }
+  },
+  {
+    "id": "s5-chat-only",
+    "title": "只能聊天的 AI",
+    "mode": "chat",
+    "setup": "none",
+    "message": "帮我规划：两周后有高数期末考试，还有 6 章没复习，每章大概 20 页讲义加一套习题。",
+    "expect": { "tasks_min": 1, "questions_max": 5 }
+  }
+]
