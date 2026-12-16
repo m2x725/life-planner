@@ -1,5 +1,5 @@
 /* 视觉沿用“专注小餐馆”的方向：纸色底、宋体标题、橄榄绿表示计划与完成、番茄红表示截止与风险，
-   主按钮有实体厚度，信息面板从底部弹起。 */
+   主按钮有实体厚度，信息面板从底部弹起。字体列了 macOS、Windows、Linux 各自自带的中文字体，不加载网络字体。 */
 :root {
   --paper: #f4efe5;
   --panel: #faf8f1;
@@ -15,7 +15,7 @@
   --on-olive: #fbf8ee;
   --shadow: 0 18px 40px -30px #74674f80;
   --ease-out: cubic-bezier(.22, 1, .36, 1);
-  --serif: "Songti SC", "STSong", "Noto Serif SC", serif;
+  --serif: "Songti SC", "STSong", "SimSun", "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
   --num: Georgia, "Times New Roman", serif;
   color-scheme: light;
 }
@@ -37,7 +37,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--paper); color: var(--ink);
-  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
 }
 :focus-visible { outline: 3px solid var(--olive); outline-offset: 3px; border-radius: 6px; }
 .skip { position: absolute; left: -999px; }
@@ -160,11 +160,8 @@ th { color: var(--muted); font-weight: 500; }
 
 @media (max-width: 520px) {
   .topbar, main { padding-left: 16px; padding-right: 16px; }
-  .cell { min-height: 56px; padding: 6px 2px 8px; }
-  .week .cell { min-height: 84px; }
-  .cell .d { font-size: 16px; width: 30px; height: 30px; }
-  .day-panel { padding: 16px; }
-  .trio .v { font-size: 19px; }
+  .cal { padding: 10px 8px 8px; }
+  .cal-cell { min-height: 52px; }
   .form .three { grid-template-columns: 1fr 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -287,3 +284,71 @@ th { color: var(--muted); font-weight: 500; }
 .cap-choice span { font-size: 13px; color: var(--muted); }
 .cap-choice.on strong { color: var(--olive); }
 .cap-choice .inline-form input { max-width: 120px; }
+
+/* ---------- 通用版新增：今天页的阶段提示、更新时间 ---------- */
+.focus { font-size: 12px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+.updated { margin: 28px 0 0; font-size: 12px; color: var(--muted); text-align: center; }
+
+/* ---------- 计划：像日历一样看每天做多少 ---------- */
+.cal { background: var(--panel); border-radius: 16px; padding: 14px 14px 10px; box-shadow: var(--shadow); }
+.cal-head, .cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.cal-head span { text-align: center; font-size: 12px; color: var(--muted); padding-bottom: 6px; }
+.cal-week + .cal-week { margin-top: 5px; }
+.cal-cell {
+  position: relative; overflow: hidden; border: 0; border-radius: 10px; min-height: 60px; padding: 6px 2px 10px;
+  background: var(--sunk); color: var(--ink); font: inherit; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  transition: transform .25s cubic-bezier(.34, 1.56, .64, 1), background-color .2s;
+}
+.cal-cell:active:not(:disabled) { transform: scale(.94); }
+.cal-cell:disabled { cursor: default; background: transparent; }
+.cal-cell.past { opacity: .4; }
+.cal-cell.today { box-shadow: inset 0 0 0 2px var(--olive); }
+.cal-cell.off { background: repeating-linear-gradient(-45deg, var(--sunk) 0 6px, transparent 6px 12px); box-shadow: inset 0 0 0 1px var(--line); }
+.cal-cell.today.off { box-shadow: inset 0 0 0 2px var(--olive); }
+.cal-cell .d { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.cal-cell .d b { font-family: var(--num); font-weight: 400; font-size: 15px; color: var(--ink); }
+.cal-cell .hrs { font-family: var(--num); font-size: 13px; color: var(--olive-deep); font-variant-numeric: tabular-nums; min-height: 1.2em; }
+.cal-cell.off .hrs { color: var(--muted); font-family: var(--serif); }
+.cal-cell .dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--tomato); }
+.cal-cell .load { position: absolute; left: 7px; right: 7px; bottom: 5px; height: 3px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.cal-cell .load span { display: block; width: 0; height: 100%; border-radius: 99px; background: var(--olive); transition: width .9s var(--ease-out); }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 2px 0; font-size: 12px; color: var(--muted); }
+.cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.dot-sample { width: 7px; height: 7px; border-radius: 50%; background: var(--tomato); display: inline-block; }
+.off-sample { width: 14px; height: 10px; border-radius: 3px; display: inline-block; background: repeating-linear-gradient(-45deg, var(--line) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--line); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cal-cell .hrs { color: var(--olive); } }
+
+/* 各项任务卡片与阶段 */
+.plan-card { background: var(--panel); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.stages { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 7px; }
+.stage { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; font-size: 14px; }
+.stage .mk { color: var(--muted); text-align: center; font-size: 12px; }
+.stage .t { min-width: 0; }
+.stage .when { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stage .when.red { color: var(--tomato); }
+.stage.st-done { color: var(--muted); }
+.stage.st-done .t { text-decoration: line-through; text-decoration-color: var(--line); }
+.stage.st-done .mk, .stage.st-doing .mk { color: var(--olive); }
+.stage.st-doing .t { font-weight: 600; }
+.warn-line { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--tomato-soft); color: var(--tomato); font-size: 13px; }
+.basis { margin: 10px 0 0; }
+.sub-title { font-family: var(--serif); font-weight: 500; font-size: 16px; letter-spacing: 1px; margin: 18px 0 6px; }
+.goal-line { margin: 0 0 12px; font-size: 14px; }
+.goal-line span { display: block; font-size: 12px; color: var(--muted); }
+.row-title.wrap { white-space: normal; }
+.notes { margin: 0; padding: 0 0 0 18px; color: var(--muted); font-size: 13px; display: grid; gap: 4px; }
+
+/* 填写：问题卡片、复制给 AI */
+.todo-q span { display: block; }
+.todo input { background: var(--sunk); }
+.settings .set-row:first-child { border-top: 0; padding-top: 0; }
+.copy-bar { margin-top: 22px; display: grid; justify-items: center; gap: 6px; padding: 12px; border-radius: 16px; }
+.copy-bar.ready { position: sticky; bottom: 14px; z-index: 5; background: var(--panel); box-shadow: 0 10px 30px -12px #4a443a59; animation: fade-in .3s ease-out; }
+main:focus, main:focus-visible { outline: none; }
+.copy-bar .hint { text-align: center; }
+textarea.paste { min-height: 140px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+
+/* 还没有计划 / 数据有问题 */
+.welcome { padding: 24px 0; }
+.welcome p { max-width: 34em; }

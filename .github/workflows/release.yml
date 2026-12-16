@@ -1,0 +1,39 @@
+name: Test and publish preview
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: write
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test (Node + Python helpers, page build is up to date)
+        run: npm test
+  release:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish preview packages (once per version)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view v0.2.0-preview.1 >/dev/null 2>&1; then
+            gh release create v0.2.0-preview.1 downloads/life-planner-skill.zip downloads/planner.html \
+              --target "$GITHUB_SHA" --prerelease --title "生活规划 0.2.0 · 通用版试用" \
+              --notes "任何 AI 都能装的通用版：固定五步（分析 → 预估时间 → 排计划 → 列出问题 → 生成网页），网页是免安装的单个 HTML 文件，双击打开。life-planner-skill.zip 是 skill 安装包，planner.html 是给没有 skill 功能的 AI 用的空白网页。安装方法见仓库首页。自动测试已在 Windows、macOS、Linux 上通过；网页只在 macOS 的 Chrome 上实际看过。"
+          fi

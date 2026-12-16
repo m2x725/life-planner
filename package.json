@@ -1,0 +1,14 @@
+{
+  "name": "life-planner",
+  "version": "0.2.0",
+  "private": true,
+  "description": "生活规划 skill：把任务变成时间估算、每天的计划和一个本地可视化网页",
+  "scripts": {
+    "build": "node tools/build.cjs",
+    "test": "node tools/build.cjs --check && node --test test/core.test.cjs test/cli.test.cjs",
+    "package": "python3 tools/package.py"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

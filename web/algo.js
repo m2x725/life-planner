@@ -1,11 +1,112 @@
-'use strict';
-// 确定性规划器（纯函数）：输入当前时刻与全部数据，输出每日容量、各任务分配、习惯安排与风险。
-// 这里只做规则内的即时计算，不做任何 AI 判断；工作量估算由用户或 Codex 写入数据。
+// ===== 1. 时间工具（来自旧版 planner/src/time.js，未改动）=====
+// 时区工具：所有时刻以 UTC 毫秒保存，日期以 'YYYY-MM-DD'、钟点以 'HH:MM' 表示，
+// 依赖 Intl 的 IANA 时区数据处理跨日与夏令时。
 
-const T = require('./time');
+const DAY_MS = 86400000;
+const fmtCache = new Map();
+
+function formatter(tz) {
+  let f = fmtCache.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    fmtCache.set(tz, f);
+  }
+  return f;
+}
+
+function isValidTimeZone(tz) {
+  if (typeof tz !== 'string' || !tz) return false;
+  try { formatter(tz); return true; } catch { return false; }
+}
+
+function localParts(ms, tz) {
+  const p = {};
+  for (const { type, value } of formatter(tz).formatToParts(new Date(ms))) p[type] = value;
+  const y = +p.year, mo = +p.month, d = +p.day, h = +p.hour, mi = +p.minute, s = +p.second;
+  return {
+    y, mo, d, h, mi, s,
+    date: `${p.year}-${p.month}-${p.day}`,
+    time: `${p.hour}:${p.minute}`,
+  };
+}
+
+function offsetMs(ms, tz) {
+  const t = Math.floor(ms / 1000) * 1000;
+  const p = localParts(t, tz);
+  return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - t;
+}
+
+function parseDate(date) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || '');
+  if (!m) throw new Error(`无效日期：${date}`);
+  return [+m[1], +m[2], +m[3]];
+}
+
+function parseTime(time) {
+  const m = /^(\d{2}):(\d{2})$/.exec(time || '');
+  if (!m || +m[1] > 23 || +m[2] > 59) throw new Error(`无效时间：${time}`);
+  return [+m[1], +m[2]];
+}
+
+function isValidDate(date) {
+  try {
+    const [y, m, d] = parseDate(date);
+    const t = new Date(Date.UTC(y, m - 1, d));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+  } catch { return false; }
+}
+
+function isValidTime(time) {
+  try { parseTime(time); return true; } catch { return false; }
+}
+
+// 把某时区的墙上时间转换为 UTC 毫秒。
+// 夏令时跳过的时刻（不存在）向后顺延；重复的时刻取较早的一次。
+function zonedToMs(date, time, tz) {
+  const [y, mo, d] = parseDate(date);
+  const [h, mi] = parseTime(time);
+  const naive = Date.UTC(y, mo - 1, d, h, mi);
+  const candidates = [...new Set([offsetMs(naive - DAY_MS, tz), offsetMs(naive + DAY_MS, tz)])]
+    .map((o) => naive - o)
+    .filter((t) => { const p = localParts(t, tz); return p.date === date && p.time === time; })
+    .sort((a, b) => a - b);
+  if (candidates.length) return candidates[0];
+  return naive - offsetMs(naive - DAY_MS, tz);
+}
+
+function addDays(date, n) {
+  const [y, m, d] = parseDate(date);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+function diffDays(a, b) {
+  const [y1, m1, d1] = parseDate(a);
+  const [y2, m2, d2] = parseDate(b);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / DAY_MS);
+}
+
+// 0 = 周日 … 6 = 周六
+function weekday(date) {
+  const [y, m, d] = parseDate(date);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+function startOfDayMs(date, tz) { return zonedToMs(date, '00:00', tz); }
+
+function minutesOfTime(time) { const [h, m] = parseTime(time); return h * 60 + m; }
+
+const T = { DAY_MS, isValidTimeZone, localParts, offsetMs, zonedToMs, addDays, diffDays, weekday, startOfDayMs, isValidDate, isValidTime, minutesOfTime };
+
+// ===== 2. 排程算法（来自旧版 planner/src/planner.js；只改了习惯默认阶段和调整来源两处）=====
+// 确定性规划器（纯函数）：输入当前时刻与全部数据，输出每日容量、各任务分配、习惯安排与风险。
+// 这里只做规则内的即时计算，不做任何 AI 判断；工作量估算由 AI 写进数据。
+
 
 const MIN = 60000;
-const HABIT_DEFAULT_PHASE_DAYS = 21;
+const OPEN_END = '9999-12-31'; // 没写结束日期的习惯一直有效
 const MAX_HORIZON_DAYS = 366;
 
 function sum(arr) { return arr.reduce((a, b) => a + b, 0); }
@@ -56,8 +157,8 @@ function eventBlocks(events, fromDate, toDate) {
 }
 
 function habitPhase(h) {
-  const end = h.phase_end || T.addDays(h.phase_start, HABIT_DEFAULT_PHASE_DAYS - 1);
-  return { start: h.phase_start, end, defaultPhase: !h.phase_end };
+  const end = h.phase_end || OPEN_END;
+  return { start: h.phase_start, end, defaultPhase: false };
 }
 
 function habitScheduledOn(h, date) {
@@ -284,7 +385,7 @@ function computePlan(input) {
     if (!activeIds.has(o.task_id) || !dayMap.has(o.date)) continue;
     const logged = o.date === today ? taskInfo.get(o.task_id).todayLogged || 0 : 0;
     fixed.set(`${o.task_id}|${o.date}`, {
-      minutes: Math.max(0, o.minutes - logged), source: o.actor === 'codex' ? 'codex_override' : 'user_override',
+      minutes: Math.max(0, o.minutes - logged), source: o.actor === 'user' ? 'user_override' : 'ai_override',
       suggested: o.minutes, reason: o.reason,
     });
   }
@@ -462,5 +563,3 @@ function computePlan(input) {
   out.tasks = [...taskInfo.values()];
   return out;
 }
-
-module.exports = { computePlan, levelFill, unionMinutes, habitPhase, habitScheduledOn, eventOccursOn };

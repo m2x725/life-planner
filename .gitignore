@@ -1,4 +1,5 @@
 .DS_Store
-planner/data/
-资料/*
 node_modules/
+__pycache__/
+# 在仓库里试用 skill 时生成的个人计划，不要提交
+我的规划/
